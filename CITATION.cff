@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: "If you use LAKRobo6 in your work, please cite it as below."
+title: "LAKRobo6: 3D-printed 6-axis desktop robot arm (STM32F103VET6 edition)"
+type: software
+authors:
+  - alias: khoa-lak
+abstract: "Standalone 6-DOF 3D-printed desktop robot arm hardware and custom STM32F103VET6 control firmware, derived from the PAROL6 mechanical platform."
+version: v1.0.0
+date-released: 2026-12-19
+repository-code: https://github.com/khoa-lak/LAKRobo6-Firmware
+license: CERN-OHL-S-2.0
+keywords:
+  - robot arm
+  - 6-DOF
+  - desktop robot
+  - STM32F103VET6
+  - 3D printing
+  - open-source hardware
+  - robotics
