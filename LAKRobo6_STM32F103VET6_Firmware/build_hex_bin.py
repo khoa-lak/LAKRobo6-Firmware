@@ -2,6 +2,14 @@ Import("env")
 import os
 import shutil
 
+OUTPUT_PREFIXES = {
+    "genericSTM32F103VE": "LAKRobo6_STM32F103VET6",
+    "genericSTM32F407VET6": "LAKRobo6_STM32F407VET6",
+    "genericSTM32F407VGT6": "LAKRobo6_STM32F407VGT6",
+    "test_usb": "TEST_USB_F103VET6",
+    "test_usb_f407ve": "TEST_USB_F407VET6",
+}
+
 def generate_bin_and_hex(source, target, env):
     elf_path = str(target[0])
     build_dir = os.path.dirname(elf_path)
@@ -14,9 +22,10 @@ def generate_bin_and_hex(source, target, env):
 
     out_dir = os.path.join(env.subst("$PROJECT_DIR"), "build_output")
     os.makedirs(out_dir, exist_ok=True)
-    prefix = "TEST_USB_F103VET6" if env.subst("$PIOENV") == "test_usb" else "LAKRobo6_STM32F103VET6"
+    pio_env = env.subst("$PIOENV")
+    prefix = OUTPUT_PREFIXES.get(pio_env, f"LAKRobo6_{pio_env}")
     shutil.copy2(bin_path, os.path.join(out_dir, f"{prefix}.bin"))
     shutil.copy2(hex_path, os.path.join(out_dir, f"{prefix}.hex"))
-    print(f"[BUILD_OUTPUT] Exported .bin and .hex to: {out_dir}")
+    print(f"[BUILD_OUTPUT] Exported {prefix}.bin and {prefix}.hex to: {out_dir}")
 
 env.AddPostAction("$BUILD_DIR/${PROGNAME}.elf", generate_bin_and_hex)
