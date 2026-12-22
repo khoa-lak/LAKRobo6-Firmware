@@ -221,6 +221,9 @@ void safetyConsumePendingEvents(Print &out) {
   interrupts();
 
   out.print("ERR:");
+  if (err == ERR_ESTOP_SW || err == ERR_ESTOP_HW) {
+    out.print("ESTOP_TRIGGERED:");
+  }
   out.print(safetyGetErrorName(err));
   if (axis >= 0) {
     out.print("_J");

@@ -86,5 +86,6 @@ void loop() {
   safetyUpdate(SerialPort);
   motionUpdateState();
   homingUpdate(SerialPort);
+  protocolUpdate(SerialPort);
   protocolPollSerial(SerialPort);
 }

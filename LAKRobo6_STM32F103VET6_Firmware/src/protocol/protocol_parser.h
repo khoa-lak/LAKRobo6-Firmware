@@ -4,6 +4,7 @@
 #include <Arduino.h>
 
 void protocolInit();
+void protocolUpdate(Print &out);
 void protocolPollSerial(Stream &io);
 void protocolHandleLine(char *line, Print &out);
 void protocolReportStatus(Print &out);

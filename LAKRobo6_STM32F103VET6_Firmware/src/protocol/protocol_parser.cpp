@@ -15,11 +15,28 @@ static char s_rxBuf[RX_BUFFER_SIZE];
 static uint16_t s_rxLen = 0;
 static bool s_rxOverflow = false;
 static bool s_relativeMode = false; // G90 = absolute (false), G91 = relative (true)
+static bool s_pendingMoveAck = false;
+static float s_defaultFeedPct = SPEED_FEED_DEFAULT_PCT;
 
 void protocolInit() {
   s_rxLen = 0;
   s_rxOverflow = false;
   s_relativeMode = false;
+  s_pendingMoveAck = false;
+  s_defaultFeedPct = SPEED_FEED_DEFAULT_PCT;
+}
+
+void protocolUpdate(Print &out) {
+  if (!s_pendingMoveAck) return;
+  RobotState st = safetyGetState();
+  if (st == STATE_ESTOP || st == STATE_FAULT) {
+    s_pendingMoveAck = false;
+    return;
+  }
+  if (!motionIsBusy()) {
+    s_pendingMoveAck = false;
+    out.println("OK");
+  }
 }
 
 static char *trimInPlace(char *s) {
@@ -378,6 +395,7 @@ void protocolHandleLine(char *line, Print &out) {
 
   // 1. Emergency stop always executes immediately (highest priority)
   if (strcmp(line, "M112") == 0) {
+    s_pendingMoveAck = false;
     homingCancel();
     safetyTriggerEstop(ERR_ESTOP_SW);
     safetyConsumePendingEvents(out);
@@ -390,10 +408,24 @@ void protocolHandleLine(char *line, Print &out) {
     return;
   }
 
+  // 2b. Digital IO / Gripper command: $IO,<pin>,<val>
+  if (strncmp(line, "$IO,", 4) == 0) {
+    long vals[2] = {1, 0};
+    if (parseCsvInts(line + 4, vals, 2) < 2) {
+      out.println("ERR:BAD_ARGS");
+      return;
+    }
+    out.print("OK:IO,");
+    out.print(vals[0]);
+    out.print(',');
+    out.println(vals[1] != 0 ? 1 : 0);
+    return;
+  }
+
   // 3. Direct coordinated joint stream: $MJ,j1,j2,j3,j4,j5,j6[,speed]
   if (strncmp(line, "$MJ,", 4) == 0) {
     if (!checkCanMove(out)) return;
-    float vals[7] = {0, 0, 0, 0, 0, 0, SPEED_FEED_DEFAULT_PCT};
+    float vals[7] = {0, 0, 0, 0, 0, 0, s_defaultFeedPct};
     int n = parseCsvFloats(line + 4, vals, 7);
     if (n < NUM_AXES) {
       out.println("ERR:BAD_ARGS");
@@ -403,10 +435,14 @@ void protocolHandleLine(char *line, Print &out) {
     for (int i = 0; i < NUM_AXES; i++) {
       target[i] = s_relativeMode ? (motionGetCurrentDeg(i) + vals[i]) : vals[i];
     }
-    float speedPct = (n >= 7) ? vals[6] : SPEED_FEED_DEFAULT_PCT;
+    float speedPct = (n >= 7) ? vals[6] : s_defaultFeedPct;
     bool moved = false;
     motionStartCoordinatedDeg(target, speedPct, moved);
-    out.println("OK");
+    if (moved) {
+      s_pendingMoveAck = true;
+    } else {
+      out.println("OK");
+    }
     return;
   }
 
@@ -445,10 +481,27 @@ void protocolHandleLine(char *line, Print &out) {
       out.println("ERR:BAD_ARGS");
       return;
     }
-    float speedPct = SPEED_FEED_DEFAULT_PCT;
+    float speedPct = s_defaultFeedPct;
     parseKeyFloat(line, "F", speedPct);
     bool moved = false;
     motionStartCoordinatedDeg(target, speedPct, moved);
+    if (moved) {
+      s_pendingMoveAck = true;
+    } else {
+      out.println("OK");
+    }
+    return;
+  }
+
+  // 5b. Standalone feedrate command: F<speed>
+  if (line[0] == 'F' && (isdigit((unsigned char)line[1]) || line[1] == '.' || line[1] == '-')) {
+    char *endPtr = nullptr;
+    float f = strtof(line + 1, &endPtr);
+    if (endPtr == line + 1 || !isfinite(f)) {
+      out.println("ERR:BAD_ARGS");
+      return;
+    }
+    s_defaultFeedPct = constrain(f, SPEED_FEED_MIN_PCT, SPEED_FEED_MAX_PCT);
     out.println("OK");
     return;
   }
@@ -475,11 +528,16 @@ void protocolHandleLine(char *line, Print &out) {
     motionSetMotorsEnabled(true);
     out.println("OK:MOTORS_ON");
   } else if (strcmp(line, "M18") == 0 || strcmp(line, "M84") == 0) {
+    s_pendingMoveAck = false;
     homingCancel();
     motionStopImmediate();
     motionSetMotorsEnabled(false);
     if (safetyGetState() == STATE_MOVING) safetySetState(STATE_IDLE);
     out.println("OK:MOTORS_OFF");
+  } else if (strcmp(line, "M3") == 0 || strncmp(line, "M3 ", 3) == 0) {
+    out.println("OK:GRIPPER_ON");
+  } else if (strcmp(line, "M5") == 0 || strncmp(line, "M5 ", 3) == 0) {
+    out.println("OK:GRIPPER_OFF");
   } else if (strcmp(line, "M999") == 0) {
     if (safetyClearEstopOrFault()) {
       out.println("OK:ESTOP_CLEARED");
@@ -503,6 +561,16 @@ void protocolHandleLine(char *line, Print &out) {
 void protocolPollSerial(Stream &io) {
   while (io.available()) {
     char c = (char)io.read();
+    // Realtime soft-reset / E-STOP byte (Ctrl-X, sent by API before M112)
+    if (c == '\x18') {
+      s_rxLen = 0;
+      s_rxOverflow = false;
+      s_pendingMoveAck = false;
+      homingCancel();
+      safetyTriggerEstop(ERR_ESTOP_SW);
+      safetyConsumePendingEvents(io);
+      continue;
+    }
     if (c == '\n' || c == '\r') {
       if (s_rxOverflow) {
         s_rxOverflow = false;
