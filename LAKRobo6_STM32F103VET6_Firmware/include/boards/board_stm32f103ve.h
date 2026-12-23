@@ -52,12 +52,12 @@
 #define EN_GROUP_PIN_LIST { EN_PAIR_1_2, EN_PAIR_3_4, EN_PAIR_5_6 }
 
 // --- 6 Stepper Outputs (DIR - STEP) ---
-#define DIR1   PB8
-#define STEP1  PB5
+#define DIR1   PE0
+#define STEP1  PB9
 #define EN1    EN_PAIR_1_2
 
-#define DIR2   PE0
-#define STEP2  PB9
+#define DIR2   PB8
+#define STEP2  PB5
 #define EN2    EN_PAIR_1_2
 
 #define DIR3   PD4
@@ -82,18 +82,18 @@
 #define LIMIT_INPUT_MODE        INPUT_PULLUP
 #define LIMIT_ACTIVE_STATE      LOW
 
-// --- Default Kinematics / Steps-per-degree (1/16 microstep = 3200 steps/rev) ---
-#define DEFAULT_STEPS_PER_DEG   { 56.8889f, 177.7778f, 160.8889f, 35.5556f, 35.5556f, 88.8889f }
-#define DEFAULT_DIR_INVERT      { 0, 0, 0, 0, 0, 0 }
-#define DEFAULT_LIMIT_INVERT    { 0, 0, 0, 0, 0, 0 }
+// --- Default Kinematics / Steps-per-degree (J2 DRV8825 1/32 = 6400*51/360 = 906.6667; others A4988 1/16 = 3200) ---
+#define DEFAULT_STEPS_PER_DEG   { 42.9333f, 906.6667f, 410.1587f, 38.8889f, 35.5556f, 121.7778f }
+#define DEFAULT_DIR_INVERT      { 1, 0, 0, 0, 0, 0 }
+#define DEFAULT_LIMIT_INVERT    { 1, 0, 0, 0, 0, 0 }
 
 // Default homing direction per axis: +1 for J1/J3/J5 (range [-max..0]), -1 for J2/J4/J6
 #define DEFAULT_HOME_DIR        { 1, -1, 1, -1, 1, -1 }
-// Default homing sequence: J3, J2, J6, J5, J4, J1 (0-indexed)
-#define DEFAULT_HOME_ORDER      { 2, 1, 5, 4, 3, 0 }
+// Default homing sequence: J2, J3, J6, J5, J4, J1 (0-indexed)
+#define DEFAULT_HOME_ORDER      { 1, 2, 5, 4, 3, 0 }
 
-// Software joint limits (deg) from Home 0
-#define DEFAULT_JOINT_MIN_DEG   { -300.0f,   0.0f, -200.0f, -180.0f, -300.0f, -180.0f }
-#define DEFAULT_JOINT_MAX_DEG   {    0.0f, 130.0f,    0.0f,  180.0f,    0.0f,  180.0f }
+// Wide +-360 software joint limits on MCU (exact DH joint limits enforced by PC Studio)
+#define DEFAULT_JOINT_MIN_DEG   { -360.0f, -360.0f, -360.0f, -360.0f, -360.0f, -360.0f }
+#define DEFAULT_JOINT_MAX_DEG   {  360.0f,  360.0f,  360.0f,  360.0f,  360.0f,  360.0f }
 
 #endif // BOARD_STM32F103VE_H

@@ -23,11 +23,14 @@ bool motionIsAxisBusy(int axis);
 long motionGetCurrentSteps(int axis);
 void motionSetCurrentSteps(int axis, long steps);
 float motionGetCurrentDeg(int axis);
+float motionGetPlannedDeg(int axis);
 long motionDegToStepsClamped(int axis, float deg);
 float motionStepsToDeg(int axis, long steps);
 
-// Coordinated 6-axis Bresenham move with trapezoidal accel/decel profile
-// Returns false if rejected (e.g., E-stop/fault/no motion enabled error)
+bool motionIsQueueFull();
+uint8_t motionGetQueueCount();
+
+// Coordinated 6-axis Bresenham move enqueued into 16-block lookahead velocity-blending planner
 bool motionStartCoordinatedDeg(const float targetDeg[NUM_AXES], float speedFeedPct, bool &anyMovedOut);
 
 // Single-axis jog used by the homing state machine

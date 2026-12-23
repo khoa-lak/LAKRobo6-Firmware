@@ -15,26 +15,32 @@ static char s_rxBuf[RX_BUFFER_SIZE];
 static uint16_t s_rxLen = 0;
 static bool s_rxOverflow = false;
 static bool s_relativeMode = false; // G90 = absolute (false), G91 = relative (true)
-static bool s_pendingMoveAck = false;
 static float s_defaultFeedPct = SPEED_FEED_DEFAULT_PCT;
+
+// 1-slot deferred move buffer when the 15-block lookahead ring buffer is full (GRBL-style flow control)
+static bool s_hasDeferredMove = false;
+static float s_deferredTarget[NUM_AXES] = {0};
+static float s_deferredSpeedPct = SPEED_FEED_DEFAULT_PCT;
 
 void protocolInit() {
   s_rxLen = 0;
   s_rxOverflow = false;
   s_relativeMode = false;
-  s_pendingMoveAck = false;
+  s_hasDeferredMove = false;
   s_defaultFeedPct = SPEED_FEED_DEFAULT_PCT;
 }
 
 void protocolUpdate(Print &out) {
-  if (!s_pendingMoveAck) return;
+  if (!s_hasDeferredMove) return;
   RobotState st = safetyGetState();
   if (st == STATE_ESTOP || st == STATE_FAULT) {
-    s_pendingMoveAck = false;
+    s_hasDeferredMove = false;
     return;
   }
-  if (!motionIsBusy()) {
-    s_pendingMoveAck = false;
+  if (!motionIsQueueFull()) {
+    s_hasDeferredMove = false;
+    bool moved = false;
+    motionStartCoordinatedDeg(s_deferredTarget, s_deferredSpeedPct, moved);
     out.println("OK");
   }
 }
@@ -395,7 +401,7 @@ void protocolHandleLine(char *line, Print &out) {
 
   // 1. Emergency stop always executes immediately (highest priority)
   if (strcmp(line, "M112") == 0) {
-    s_pendingMoveAck = false;
+    s_hasDeferredMove = false;
     homingCancel();
     safetyTriggerEstop(ERR_ESTOP_SW);
     safetyConsumePendingEvents(out);
@@ -423,6 +429,7 @@ void protocolHandleLine(char *line, Print &out) {
   }
 
   // 3. Direct coordinated joint stream: $MJ,j1,j2,j3,j4,j5,j6[,speed]
+  // Enqueues into 16-block lookahead velocity-blending ring buffer!
   if (strncmp(line, "$MJ,", 4) == 0) {
     if (!checkCanMove(out)) return;
     float vals[7] = {0, 0, 0, 0, 0, 0, s_defaultFeedPct};
@@ -433,15 +440,17 @@ void protocolHandleLine(char *line, Print &out) {
     }
     float target[NUM_AXES];
     for (int i = 0; i < NUM_AXES; i++) {
-      target[i] = s_relativeMode ? (motionGetCurrentDeg(i) + vals[i]) : vals[i];
+      target[i] = s_relativeMode ? (motionGetPlannedDeg(i) + vals[i]) : vals[i];
     }
     float speedPct = (n >= 7) ? vals[6] : s_defaultFeedPct;
-    bool moved = false;
-    motionStartCoordinatedDeg(target, speedPct, moved);
-    if (moved) {
-      s_pendingMoveAck = true;
-    } else {
+    if (!motionIsQueueFull()) {
+      bool moved = false;
+      motionStartCoordinatedDeg(target, speedPct, moved);
       out.println("OK");
+    } else {
+      for (int i = 0; i < NUM_AXES; i++) s_deferredTarget[i] = target[i];
+      s_deferredSpeedPct = speedPct;
+      s_hasDeferredMove = true;
     }
     return;
   }
@@ -472,9 +481,9 @@ void protocolHandleLine(char *line, Print &out) {
       float v = 0.0f;
       if (parseKeyFloat(line, key, v)) {
         hasAnyAxis = true;
-        target[i] = s_relativeMode ? (motionGetCurrentDeg(i) + v) : v;
+        target[i] = s_relativeMode ? (motionGetPlannedDeg(i) + v) : v;
       } else {
-        target[i] = motionGetCurrentDeg(i);
+        target[i] = motionGetPlannedDeg(i);
       }
     }
     if (!hasAnyAxis) {
@@ -483,12 +492,14 @@ void protocolHandleLine(char *line, Print &out) {
     }
     float speedPct = s_defaultFeedPct;
     parseKeyFloat(line, "F", speedPct);
-    bool moved = false;
-    motionStartCoordinatedDeg(target, speedPct, moved);
-    if (moved) {
-      s_pendingMoveAck = true;
-    } else {
+    if (!motionIsQueueFull()) {
+      bool moved = false;
+      motionStartCoordinatedDeg(target, speedPct, moved);
       out.println("OK");
+    } else {
+      for (int i = 0; i < NUM_AXES; i++) s_deferredTarget[i] = target[i];
+      s_deferredSpeedPct = speedPct;
+      s_hasDeferredMove = true;
     }
     return;
   }
@@ -518,7 +529,7 @@ void protocolHandleLine(char *line, Print &out) {
   } else if (strcmp(line, "M119") == 0) {
     reportEndstops(out);
   } else if (strcmp(line, "M400") == 0) {
-    out.println((motionIsBusy() || homingIsActive() || safetyIsDwellActive()) ? "BUSY" : "OK");
+    out.println((motionIsBusy() || s_hasDeferredMove || homingIsActive() || safetyIsDwellActive()) ? "BUSY" : "OK");
   } else if (strcmp(line, "M17") == 0) {
     RobotState st = safetyGetState();
     if (st == STATE_ESTOP || st == STATE_FAULT) {
@@ -528,7 +539,7 @@ void protocolHandleLine(char *line, Print &out) {
     motionSetMotorsEnabled(true);
     out.println("OK:MOTORS_ON");
   } else if (strcmp(line, "M18") == 0 || strcmp(line, "M84") == 0) {
-    s_pendingMoveAck = false;
+    s_hasDeferredMove = false;
     homingCancel();
     motionStopImmediate();
     motionSetMotorsEnabled(false);
@@ -565,7 +576,7 @@ void protocolPollSerial(Stream &io) {
     if (c == '\x18') {
       s_rxLen = 0;
       s_rxOverflow = false;
-      s_pendingMoveAck = false;
+      s_hasDeferredMove = false;
       homingCancel();
       safetyTriggerEstop(ERR_ESTOP_SW);
       safetyConsumePendingEvents(io);
