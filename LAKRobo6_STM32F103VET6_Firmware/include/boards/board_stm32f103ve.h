@@ -35,6 +35,9 @@
 // #define HW_ESTOP_PIN         PB0
 // #define HW_ESTOP_ACTIVE_LOW  1   // NC switch to GND -> LOW when pressed (break) or HIGH if pulled up
 
+// --- Futaba S3003 Servo Gripper Output (TIM1_CH3N 50Hz Hardware PWM, 0 - 60 mm) ---
+#define GRIPPER_SERVO_PIN       PE12
+
 // --- 6 Limit / Sensor Inputs ---
 #define LIMIT1 PE6    // Joint 1 sensor
 #define LIMIT2 PE5    // Joint 2 sensor

@@ -34,6 +34,14 @@ struct RobotConfig {
   float    motorAccel;
   uint32_t commTimeoutMs;
 
+  // Futaba S3003 Servo Gripper calibration (PE12, 50 Hz PWM, 4-bar linkage kinematics)
+  uint16_t gripperCloseUs;
+  uint16_t gripperOpenUs;
+  uint16_t gripperMidUs;
+  uint8_t  gripperLinkageMode;
+  uint8_t  gripperReservedPad;
+  float    gripperMaxMm;
+
   uint32_t crc32;
 };
 

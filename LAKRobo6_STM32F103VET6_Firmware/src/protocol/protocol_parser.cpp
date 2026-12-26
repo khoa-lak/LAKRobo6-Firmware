@@ -10,6 +10,7 @@
 #include "motion/motion_engine.h"
 #include "homing/homing_controller.h"
 #include "safety/safety_manager.h"
+#include "gripper/gripper_servo.h"
 
 static char s_rxBuf[RX_BUFFER_SIZE];
 static uint16_t s_rxLen = 0;
@@ -124,6 +125,8 @@ void protocolReportStatus(Print &out) {
   out.print(safetyGetStateName(safetyGetState()));
   out.print(" | HOMED=0x");
   out.print(safetyGetHomedMask(), HEX);
+  out.print(" | GRIP=");
+  out.print(gripperGetCurrentMm(), 1);
   if (safetyGetError() != ERR_NONE) {
     out.print(" | ERR=");
     out.print(safetyGetErrorName(safetyGetError()));
@@ -227,6 +230,16 @@ static void reportConfig(Print &out) {
   out.print(g_config.requireHome);
   out.print(",WDG_MS:");
   out.println(g_config.commTimeoutMs);
+  out.print("CFG:GRIP=");
+  out.print(g_config.gripperCloseUs);
+  out.print(',');
+  out.print(g_config.gripperOpenUs);
+  out.print(',');
+  out.print(g_config.gripperMaxMm, 1);
+  out.print(',');
+  out.print(g_config.gripperLinkageMode);
+  out.print(',');
+  out.println(g_config.gripperMidUs);
   out.println("OK:CFG_SHOW");
 }
 
@@ -359,6 +372,24 @@ static void handleConfigCommand(const char *arg, Print &out) {
     long ms = strtol(arg + 4, nullptr, 10);
     g_config.commTimeoutMs = (ms > 0) ? (uint32_t)constrain(ms, 200L, 60000L) : 0UL;
     out.println("OK:CFG_WDG");
+  } else if (strncmp(arg, "GRIP,", 5) == 0) {
+    float vals[5] = {0, 0, 0, 0, 0};
+    int n = parseCsvFloats(arg + 5, vals, 5);
+    if (n < 2) { out.println("ERR:BAD_ARGS"); return; }
+    g_config.gripperCloseUs = (uint16_t)constrain((long)lroundf(vals[0]), (long)GRIPPER_MIN_PULSE_US, (long)GRIPPER_MAX_PULSE_US);
+    g_config.gripperOpenUs  = (uint16_t)constrain((long)lroundf(vals[1]), (long)GRIPPER_MIN_PULSE_US, (long)GRIPPER_MAX_PULSE_US);
+    if (n >= 3 && vals[2] >= 1.0f && vals[2] <= 300.0f) {
+      g_config.gripperMaxMm = vals[2];
+    }
+    if (n >= 4) {
+      long m = lroundf(vals[3]);
+      if (m >= 0 && m <= 3) g_config.gripperLinkageMode = (uint8_t)m;
+    }
+    if (n >= 5 && vals[4] >= (float)GRIPPER_MIN_PULSE_US && vals[4] <= (float)GRIPPER_MAX_PULSE_US) {
+      g_config.gripperMidUs = (uint16_t)lroundf(vals[4]);
+    }
+    gripperApplyConfig();
+    out.println("OK:CFG_GRIP");
   } else if (strcmp(arg, "SHOW") == 0) {
     reportConfig(out);
   } else if (strcmp(arg, "SAVE") == 0) {
@@ -374,6 +405,7 @@ static void handleConfigCommand(const char *arg, Print &out) {
     }
     bool ok = configLoadFromFlash();
     motionApplyPolarityConfig();
+    gripperApplyConfig();
     out.println(ok ? "OK:CFG_LOADED" : "WARN:CFG_DEFAULTS_LOADED");
   } else if (strcmp(arg, "RESET") == 0) {
     if (motionIsBusy() || homingIsActive()) {
@@ -382,6 +414,7 @@ static void handleConfigCommand(const char *arg, Print &out) {
     }
     configResetToDefaults();
     motionApplyPolarityConfig();
+    gripperApplyConfig();
     out.println("OK:CFG_RESET");
   } else {
     out.print("ERR:UNKNOWN_CFG:");
@@ -403,6 +436,7 @@ void protocolHandleLine(char *line, Print &out) {
   if (strcmp(line, "M112") == 0) {
     s_hasDeferredMove = false;
     homingCancel();
+    gripperRelease();
     safetyTriggerEstop(ERR_ESTOP_SW);
     safetyConsumePendingEvents(out);
     return;
@@ -414,13 +448,53 @@ void protocolHandleLine(char *line, Print &out) {
     return;
   }
 
-  // 2b. Digital IO / Gripper command: $IO,<pin>,<val>
+  // 2a. Futaba S3003 Servo Gripper on PE12:
+  //     $GRIP,<mm>[,<dwell_ms>]  -> set jaw opening 0..60mm (with optional non-blocking settle wait)
+  //     $GRIP,US,<pulse_us>      -> direct microsecond test pulse (400..2600 us) for calibration
+  //     $GRIP,OFF                -> release PWM on PE12 (relax servo)
+  if (strncmp(line, "$GRIP,", 6) == 0) {
+    const char *gArg = line + 6;
+    if (strcmp(gArg, "OFF") == 0) {
+      gripperRelease();
+      out.println("OK:GRIP_OFF");
+      return;
+    }
+    if (strncmp(gArg, "US,", 3) == 0) {
+      long us = strtol(gArg + 3, nullptr, 10);
+      if (us < GRIPPER_MIN_PULSE_US || us > GRIPPER_MAX_PULSE_US) {
+        out.println("ERR:BAD_ARGS");
+        return;
+      }
+      gripperSetPulseUs((uint16_t)us, false);
+      out.print("OK:GRIP_US,");
+      out.println(gripperGetTargetPulseUs());
+      return;
+    }
+    float gVals[2] = {0.0f, 0.0f};
+    int gn = parseCsvFloats(gArg, gVals, 2);
+    if (gn < 1) {
+      out.println("ERR:BAD_ARGS");
+      return;
+    }
+    gripperSetMm(gVals[0]);
+    if (gn >= 2 && gVals[1] >= 1.0f) {
+      safetyStartDwell((uint32_t)constrain((long)lroundf(gVals[1]), 1L, 60000L));
+    }
+    out.print("OK:GRIP,");
+    out.print(gripperGetCurrentMm(), 1);
+    out.print(',');
+    out.println(gripperGetTargetPulseUs());
+    return;
+  }
+
+  // 2b. Digital IO / Legacy Gripper command: $IO,<pin>,<val> (val=1 -> CLOSE 0mm, val=0 -> OPEN maxMm)
   if (strncmp(line, "$IO,", 4) == 0) {
     long vals[2] = {1, 0};
     if (parseCsvInts(line + 4, vals, 2) < 2) {
       out.println("ERR:BAD_ARGS");
       return;
     }
+    gripperSetMm(vals[1] != 0 ? 0.0f : g_config.gripperMaxMm);
     out.print("OK:IO,");
     out.print(vals[0]);
     out.print(',');
@@ -546,9 +620,30 @@ void protocolHandleLine(char *line, Print &out) {
     if (safetyGetState() == STATE_MOVING) safetySetState(STATE_IDLE);
     out.println("OK:MOTORS_OFF");
   } else if (strcmp(line, "M3") == 0 || strncmp(line, "M3 ", 3) == 0) {
-    out.println("OK:GRIPPER_ON");
+    float wMm = -1.0f;
+    float sVal = -1.0f;
+    if (parseKeyFloat(line, "W", wMm) && wMm >= 0.0f) {
+      gripperSetMm(wMm);
+    } else if (parseKeyFloat(line, "S", sVal) && sVal >= 0.0f && sVal <= g_config.gripperMaxMm) {
+      gripperSetMm(sVal);
+    } else {
+      gripperSetMm(0.0f); // Default M3 / M3 S1000 closes gripper to 0 mm
+    }
+    out.print("OK:GRIP,");
+    out.println(gripperGetCurrentMm(), 1);
   } else if (strcmp(line, "M5") == 0 || strncmp(line, "M5 ", 3) == 0) {
-    out.println("OK:GRIPPER_OFF");
+    gripperSetMm(g_config.gripperMaxMm);
+    out.print("OK:GRIP,");
+    out.println(gripperGetCurrentMm(), 1);
+  } else if (strncmp(line, "M280 ", 5) == 0) {
+    float sMm = 0.0f;
+    if (parseKeyFloat(line, "S", sMm)) {
+      gripperSetMm(sMm);
+      out.print("OK:GRIP,");
+      out.println(gripperGetCurrentMm(), 1);
+    } else {
+      out.println("ERR:BAD_ARGS");
+    }
   } else if (strcmp(line, "M999") == 0) {
     if (safetyClearEstopOrFault()) {
       out.println("OK:ESTOP_CLEARED");
@@ -578,6 +673,7 @@ void protocolPollSerial(Stream &io) {
       s_rxOverflow = false;
       s_hasDeferredMove = false;
       homingCancel();
+      gripperRelease();
       safetyTriggerEstop(ERR_ESTOP_SW);
       safetyConsumePendingEvents(io);
       continue;

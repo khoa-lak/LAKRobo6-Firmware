@@ -61,6 +61,13 @@ void configLoadDefaults(RobotConfig &cfg) {
   cfg.motorAccel = DEFAULT_AXIS_ACCEL_STEPS_S2;
   cfg.commTimeoutMs = 0UL; // Disabled by default
 
+  cfg.gripperCloseUs = DEFAULT_GRIPPER_CLOSE_US;
+  cfg.gripperOpenUs = DEFAULT_GRIPPER_OPEN_US;
+  cfg.gripperMidUs = DEFAULT_GRIPPER_MID_US;
+  cfg.gripperLinkageMode = DEFAULT_GRIPPER_LINKAGE_MODE;
+  cfg.gripperReservedPad = 0U;
+  cfg.gripperMaxMm = DEFAULT_GRIPPER_MAX_MM;
+
   cfg.crc32 = configComputeCrc(cfg);
 }
 
@@ -76,6 +83,10 @@ static bool isConfigValid(const RobotConfig &cfg) {
     if (!(cfg.axisAccel[i] >= 10.0f && cfg.axisAccel[i] <= 500000.0f)) return false;
     if (cfg.jointMinDeg[i] >= cfg.jointMaxDeg[i]) return false;
   }
+  if (cfg.gripperCloseUs < GRIPPER_MIN_PULSE_US || cfg.gripperCloseUs > GRIPPER_MAX_PULSE_US) return false;
+  if (cfg.gripperOpenUs < GRIPPER_MIN_PULSE_US || cfg.gripperOpenUs > GRIPPER_MAX_PULSE_US) return false;
+  if (cfg.gripperLinkageMode > 3U) return false;
+  if (!(cfg.gripperMaxMm >= 1.0f && cfg.gripperMaxMm <= 300.0f)) return false;
   return true;
 }
 

@@ -17,6 +17,7 @@
 #include "safety/safety_manager.h"
 #include "motion/motion_engine.h"
 #include "homing/homing_controller.h"
+#include "gripper/gripper_servo.h"
 #include "protocol/protocol_parser.h"
 
 #ifdef USBCON
@@ -59,6 +60,7 @@ void setup() {
   bool cfgLoaded = configLoadFromFlash();
   safetyInit();
   motionInit();
+  gripperInit();
   homingInit();
   protocolInit();
 
@@ -85,6 +87,7 @@ void loop() {
   updateStatusLed();
   safetyUpdate(SerialPort);
   motionUpdateState();
+  gripperUpdate();
   homingUpdate(SerialPort);
   protocolUpdate(SerialPort);
   protocolPollSerial(SerialPort);
