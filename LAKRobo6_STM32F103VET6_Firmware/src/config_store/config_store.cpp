@@ -30,6 +30,7 @@ void configLoadDefaults(RobotConfig &cfg) {
   const uint8_t defHomeOrder[NUM_AXES] = DEFAULT_HOME_ORDER;
   const float defMinDeg[NUM_AXES] = DEFAULT_JOINT_MIN_DEG;
   const float defMaxDeg[NUM_AXES] = DEFAULT_JOINT_MAX_DEG;
+  const float defBackoff[NUM_AXES] = DEFAULT_HOME_BACKOFF_ARR;
 
   cfg.magic = CONFIG_MAGIC;
   cfg.version = CONFIG_VERSION;
@@ -45,6 +46,7 @@ void configLoadDefaults(RobotConfig &cfg) {
     cfg.limitInvert[i] = defLimInv[i];
     cfg.homeDir[i] = defHomeDir[i];
     cfg.homeOrder[i] = defHomeOrder[i];
+    cfg.homeBackoffDeg[i] = defBackoff[i];
   }
 
   cfg.enActiveLevel = EN_ACTIVE_LEVEL;
@@ -52,7 +54,6 @@ void configLoadDefaults(RobotConfig &cfg) {
   cfg.hardLimitsEnabled = 1;
   cfg.requireHome = 0; // Keep 0 by default for backwards compatibility; enable via $CFG,REQHOME,1
 
-  cfg.homeBackoffDeg = DEFAULT_HOME_BACKOFF_DEG;
   cfg.homeBackoffTimeoutMs = DEFAULT_HOME_BACKOFF_TMO_MS;
   cfg.homeSeekTimeoutMs = DEFAULT_HOME_SEEK_TMO_MS;
   cfg.homeSpeedPct = DEFAULT_HOME_SPEED_PCT;

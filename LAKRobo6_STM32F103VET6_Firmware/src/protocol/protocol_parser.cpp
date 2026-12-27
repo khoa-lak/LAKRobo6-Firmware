@@ -219,7 +219,10 @@ static void reportConfig(Print &out) {
   out.print(',');
   out.println(g_config.limitActiveState == HIGH ? 1 : 0);
   out.print("CFG:HOME=");
-  out.print(g_config.homeBackoffDeg, 2);
+  for (int i = 0; i < NUM_AXES; i++) {
+    if (i) out.print(',');
+    out.print(g_config.homeBackoffDeg[i], 2);
+  }
   out.print(',');
   out.print(g_config.homeBackoffTimeoutMs);
   out.print(',');
@@ -311,12 +314,27 @@ static void handleConfigCommand(const char *arg, Print &out) {
       g_config.maxStepsLimit = vals[1];
     }
     out.println("OK:CFG_ACCEL");
+  } else if (strncmp(arg, "HOME6,", 6) == 0) {
+    float vals[NUM_AXES + 2] = {0};
+    int n = parseCsvFloats(arg + 6, vals, NUM_AXES + 2);
+    if (n < NUM_AXES) { out.println("ERR:BAD_ARGS"); return; }
+    for (int i = 0; i < NUM_AXES; i++) {
+      g_config.homeBackoffDeg[i] = constrain(vals[i], -120.0f, 120.0f);
+    }
+    if (n >= NUM_AXES + 1) {
+      g_config.homeBackoffTimeoutMs = (uint32_t)constrain((long)vals[NUM_AXES], 500L, 30000L);
+    }
+    if (n >= NUM_AXES + 2) {
+      g_config.homeSpeedPct = constrain(vals[NUM_AXES + 1], SPEED_FEED_MIN_PCT, 100.0f);
+    }
+    out.println("OK:CFG_HOME6");
   } else if (strncmp(arg, "HOME,", 5) == 0) {
     float vals[3];
     int n = parseCsvFloats(arg + 5, vals, 3);
     if (n < 2) { out.println("ERR:BAD_ARGS"); return; }
-    g_config.homeBackoffDeg = constrain(vals[0], 0.0f, 45.0f);
-    g_config.homeBackoffTimeoutMs = (uint32_t)constrain((long)vals[1], 500L, 20000L);
+    float degVal = constrain(vals[0], -120.0f, 120.0f);
+    for (int i = 0; i < NUM_AXES; i++) g_config.homeBackoffDeg[i] = degVal;
+    g_config.homeBackoffTimeoutMs = (uint32_t)constrain((long)vals[1], 500L, 30000L);
     if (n >= 3) {
       g_config.homeSpeedPct = constrain(vals[2], SPEED_FEED_MIN_PCT, 100.0f);
     }

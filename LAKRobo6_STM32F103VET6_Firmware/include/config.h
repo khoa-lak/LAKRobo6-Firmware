@@ -18,7 +18,7 @@
 
 // Flash config magic & schema version (bump version when RobotConfig layout or defaults change)
 #define CONFIG_MAGIC         0x4C414B36UL  // "LAK6"
-#define CONFIG_VERSION       4U
+#define CONFIG_VERSION       5U
 
 // Futaba S3003 50 Hz Servo Gripper on PE12 (TIM1_CH3N, 4-bar parallel linkage, 90 deg = 1000 us throw, 0 - 60 mm)
 #define GRIPPER_MIN_PULSE_US          400
@@ -36,7 +36,9 @@
 #define DEFAULT_MIN_STEP_SPEED_S      40.0f
 #define DEFAULT_HOME_SPEED_PCT        30.0f
 #define DEFAULT_HOME_BACKOFF_DEG      2.0f
-#define DEFAULT_HOME_BACKOFF_TMO_MS   4000UL
+#define DEFAULT_HOME_BACKOFF_ARR      { 2.0f, 2.0f, 2.0f, 2.0f, 2.0f, 2.0f }
+#define DEFAULT_HOME_CLEAR_DEG        2.0f
+#define DEFAULT_HOME_BACKOFF_TMO_MS   6000UL
 #define DEFAULT_HOME_SEEK_TMO_MS      25000UL
 #define DEFAULT_HOME_TOUCH_TMO_MS     6000UL
 #define DEFAULT_LIMIT_DEBOUNCE_MS     5U

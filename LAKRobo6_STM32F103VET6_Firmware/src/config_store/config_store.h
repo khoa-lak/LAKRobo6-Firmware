@@ -25,7 +25,7 @@ struct RobotConfig {
   uint8_t hardLimitsEnabled;
   uint8_t requireHome;
 
-  float    homeBackoffDeg;
+  float    homeBackoffDeg[NUM_AXES];
   uint32_t homeBackoffTimeoutMs;
   uint32_t homeSeekTimeoutMs;
   float    homeSpeedPct;

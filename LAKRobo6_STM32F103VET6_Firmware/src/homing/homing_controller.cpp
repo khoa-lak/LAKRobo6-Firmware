@@ -10,7 +10,8 @@ enum HomeState : uint8_t {
   HOME_SEEK,
   HOME_BACKOFF,
   HOME_CLEAR,
-  HOME_TOUCH
+  HOME_TOUCH,
+  HOME_POST_OFFSET
 };
 
 static HomeState s_homeState = HOME_IDLE;
@@ -127,9 +128,7 @@ void homingUpdate(Print &out) {
 
     case HOME_BACKOFF: {
       if (!safetyIsLimitTriggered(axis)) {
-        long clearSteps = (g_config.homeBackoffDeg > 0.05f)
-                            ? lroundf(g_config.homeBackoffDeg * g_config.stepsPerDeg[axis])
-                            : 0L;
+        long clearSteps = lroundf(DEFAULT_HOME_CLEAR_DEG * g_config.stepsPerDeg[axis]);
         if (clearSteps > 0L) {
           s_homeState = HOME_CLEAR;
           s_phaseStartMs = millis();
@@ -161,12 +160,35 @@ void homingUpdate(Print &out) {
     case HOME_TOUCH: {
       if (safetyIsLimitTriggered(axis)) {
         motionStopImmediate();
-        motionSetCurrentSteps(axis, 0L);
+        motionSetCurrentSteps(axis, 0L); // Switch position is 0 deg
+        float postDeg = constrain(g_config.homeBackoffDeg[axis], -120.0f, 120.0f);
+        long postSteps = (fabsf(postDeg) > 0.05f) ? lroundf(fabsf(postDeg) * g_config.stepsPerDeg[axis]) : 0L;
+        if (postSteps > 0L) {
+          int8_t postDir = (postDeg >= 0.0f) ? (int8_t)(-hDir) : (int8_t)(hDir);
+          s_homeState = HOME_POST_OFFSET;
+          s_phaseStartMs = millis();
+          motionStartSingleAxis(axis, postDir, s_backoffSpeed, (int32_t)postSteps, LIMIT_STOP_NONE);
+        } else {
+          safetySetAxisHomed(axis, true);
+          out.print("OK:HOME_J");
+          out.println(axis + 1);
+          beginHomeStep(s_homeStepIdx + 1, out);
+        }
+      } else if (elapsed > max(g_config.homeBackoffTimeoutMs, (uint32_t)DEFAULT_HOME_TOUCH_TMO_MS)) {
+        s_homeState = HOME_IDLE;
+        safetyTriggerFault(ERR_HOME_TIMEOUT, (int8_t)axis);
+      }
+      break;
+    }
+
+    case HOME_POST_OFFSET: {
+      if (!motionIsAxisBusy(axis)) {
+        // Keep the stepped angle as the initial resting Home angle (do NOT overwrite to 0 deg)
         safetySetAxisHomed(axis, true);
         out.print("OK:HOME_J");
         out.println(axis + 1);
         beginHomeStep(s_homeStepIdx + 1, out);
-      } else if (elapsed > max(g_config.homeBackoffTimeoutMs, (uint32_t)DEFAULT_HOME_TOUCH_TMO_MS)) {
+      } else if (elapsed > max(g_config.homeBackoffTimeoutMs, 15000UL)) {
         s_homeState = HOME_IDLE;
         safetyTriggerFault(ERR_HOME_TIMEOUT, (int8_t)axis);
       }
