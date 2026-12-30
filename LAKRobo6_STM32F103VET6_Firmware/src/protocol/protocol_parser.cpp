@@ -622,6 +622,16 @@ void protocolHandleLine(char *line, Print &out) {
     reportEndstops(out);
   } else if (strcmp(line, "M400") == 0) {
     out.println((motionIsBusy() || s_hasDeferredMove || homingIsActive() || safetyIsDwellActive()) ? "BUSY" : "OK");
+  } else if (strcmp(line, "M410") == 0 || strcmp(line, "$STOP") == 0 || strcmp(line, "STOP") == 0) {
+    // Immediate soft-stop: flush lookahead queue & halt motion while keeping motors ENABLED (holding torque ON)
+    s_hasDeferredMove = false;
+    homingCancel();
+    safetyCancelDwell();
+    motionStopImmediate();
+    if (safetyGetState() == STATE_MOVING || safetyGetState() == STATE_HOMING) {
+      safetySetState(STATE_IDLE);
+    }
+    out.println("OK:STOPPED");
   } else if (strcmp(line, "M17") == 0) {
     RobotState st = safetyGetState();
     if (st == STATE_ESTOP || st == STATE_FAULT) {

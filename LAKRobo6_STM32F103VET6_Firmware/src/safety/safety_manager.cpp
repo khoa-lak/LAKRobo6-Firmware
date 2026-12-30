@@ -123,7 +123,7 @@ void safetyTriggerEstop(ErrorCode reason) {
   s_state = STATE_ESTOP;
   s_dwellActive = false;
   motionStopImmediate();
-  motionSetMotorsEnabled(false);
+  // Keep motor Enable (holding torque) ON so the arm stops in place instead of dropping under gravity!
   latchEventFromAnyContext(reason, -1);
 }
 

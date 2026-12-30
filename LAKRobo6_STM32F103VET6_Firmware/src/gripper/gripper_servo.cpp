@@ -127,17 +127,17 @@ static uint16_t mmToPulseUs(float widthMm) {
   return (uint16_t)constrain(us, (long)GRIPPER_MIN_PULSE_US, (long)GRIPPER_MAX_PULSE_US);
 }
 
-static void startOrUpdateTargetPulse(uint16_t targetUs, bool immediate, bool autoRelaxOnSettle, uint32_t relaxDelayMs = 420UL) {
+static void startOrUpdateTargetPulse(uint16_t targetUs, bool immediate, bool autoRelaxOnSettle, uint32_t relaxDelayMs = 600UL) {
   if (!s_timReady) return;
   s_targetPulseUs = targetUs;
   s_autoRelaxWhenSettled = autoRelaxOnSettle;
   s_autoRelaxDelayMs = relaxDelayMs;
   s_settledSinceMs = 0;
   if (!s_pwmActive) {
-    // First engagement after boot or release: start directly at target pulse without jump from stale state
     s_livePulseUs = (float)targetUs;
     __HAL_TIM_SET_COMPARE(&s_htim1, TIM_CHANNEL_3, targetUs);
     __HAL_TIM_SET_COUNTER(&s_htim1, 0);
+    s_htim1.Instance->EGR = TIM_EGR_UG;
     configurePe12AfPwmPin();
     HAL_TIMEx_PWMN_Start(&s_htim1, TIM_CHANNEL_3);
     s_pwmActive = true;
@@ -249,10 +249,8 @@ void gripperSetMm(float widthMm) {
   float maxMm = (g_config.gripperMaxMm > 1.0f) ? g_config.gripperMaxMm : DEFAULT_GRIPPER_MAX_MM;
   s_currentMm = constrain(widthMm, 0.0f, maxMm);
   uint16_t targetUs = mmToPulseUs(s_currentMm);
-  // Auto-relax 420ms AFTER opening wide (>= 95% maxMm, no object gripped) to prevent S3003 endpoint twitching;
-  // keep full holding PWM active whenever closed or gripping a part (< 95% maxMm)!
   bool isFullOpen = (s_currentMm >= (maxMm - 1.5f));
-  startOrUpdateTargetPulse(targetUs, false, isFullOpen, 420UL);
+  startOrUpdateTargetPulse(targetUs, false, isFullOpen, 600UL);
 }
 
 void gripperSetPulseUs(uint16_t pulseUs, bool immediate) {
@@ -270,11 +268,13 @@ void gripperSetPulseUs(uint16_t pulseUs, bool immediate) {
       s_currentMm = u * maxMm;
     }
   }
-  // Auto-relax after 1.2s during raw probe testing so servo never overheats if pushed into a hard stop
-  startOrUpdateTargetPulse(clamped, immediate, true, 1200UL);
+  // Auto-relax after 2.5s during raw probe testing so servo never overheats if pushed into a hard stop
+  startOrUpdateTargetPulse(clamped, immediate, true, 2500UL);
 }
 
 void gripperRelease() {
+  s_autoRelaxWhenSettled = false;
+  s_settledSinceMs = 0;
   if (s_timReady && s_pwmActive) {
     HAL_TIMEx_PWMN_Stop(&s_htim1, TIM_CHANNEL_3);
   }
